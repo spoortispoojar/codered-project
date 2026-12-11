@@ -21,6 +21,7 @@ interface GraphCanvasProps {
   onDrilldown: (node: GraphNode) => void;
   onReady?: (controls: { fit: () => void; relayout: () => void }) => void;
   impactPresentation?: ImpactGraphPresentation;
+  fitKey?: number;
 }
 
 const NODE_COLORS: Record<string, string> = {
@@ -269,6 +270,7 @@ export function GraphCanvas({
   onDrilldown,
   onReady,
   impactPresentation,
+  fitKey,
 }: GraphCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -371,9 +373,14 @@ export function GraphCanvas({
         cy.add(element);
       });
     });
-    if (nodes.length) cy.layout(layoutOptions(layout)).run();
-    else cy.elements().remove();
-  }, [nodes, edges, layout, impactPresentation]);
+    if (nodes.length) {
+      const graphLayout = cy.layout(layoutOptions(layout));
+      if (fitKey !== undefined) {
+        graphLayout.one("layoutstop", () => cy.fit(undefined, 52));
+      }
+      graphLayout.run();
+    } else cy.elements().remove();
+  }, [nodes, edges, layout, impactPresentation, fitKey]);
 
   useEffect(() => {
     const cy = cyRef.current;

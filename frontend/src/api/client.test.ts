@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "./client";
-import type { ImpactResponse } from "./types";
+import type { AIQueryResponse, ImpactResponse } from "./types";
 
 const emptyImpact: ImpactResponse = {
   target: {
@@ -26,6 +26,33 @@ const emptyImpact: ImpactResponse = {
     result_limit: 100,
     elapsed_ms: 1,
   },
+};
+
+const aiResult: AIQueryResponse = {
+  success: true,
+  original_question: "Which programs call BILLCALC?",
+  interpreted_intent: {
+    operation: "find_relationships",
+    target_node_name: "BILLCALC",
+    node_labels: ["Program"],
+    relationship_types: ["CALLS"],
+    direction: "incoming",
+    depth: null,
+    search_term: null,
+  },
+  explanation: "FEEPOST calls BILLCALC.",
+  nodes: [],
+  edges: [],
+  meta: {
+    operation: "find_relationships",
+    total_nodes: 0,
+    total_edges: 0,
+    truncated: false,
+    requested_depth: null,
+    graph_elapsed_ms: 1,
+    elapsed_ms: 2,
+  },
+  suggested_follow_up_questions: [],
 };
 
 afterEach(() => {
@@ -66,5 +93,31 @@ describe("impact API client", () => {
     const request = api.impact("missing", 2);
     await expect(request).rejects.toBeInstanceOf(ApiError);
     await expect(request).rejects.toMatchObject({ status, message: detail });
+  });
+});
+
+describe("natural-language AI API client", () => {
+  it("posts the question and optional selected-node context", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => aiResult,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await api.aiQuery("Which programs call BILLCALC?", "prog:BILLCALC");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://localhost:8000/api/v1/ai/query",
+      expect.objectContaining({
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: "Which programs call BILLCALC?",
+          context_node_id: "prog:BILLCALC",
+        }),
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(result).toEqual(aiResult);
   });
 });

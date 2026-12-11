@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.services.graph_service import GraphService
 from app.services.neo4j_service import Neo4jService
 
 
@@ -123,6 +124,10 @@ def _fake_read(captured: list[tuple[str, dict[str, Any]]]):
             for rel in ALL_RELATIONSHIPS:
                 if rel.start_node is not root and rel.end_node is not root:
                     continue
+                if params.get("direction") == "incoming" and rel.end_node is not root:
+                    continue
+                if params.get("direction") == "outgoing" and rel.start_node is not root:
+                    continue
                 root_label = next(iter(root.labels)).lower()
                 if f"{root_label}_outgoing" in params:
                     allowed = (
@@ -226,6 +231,19 @@ def test_expand_filters_relationship_and_neighbor_labels(client: TestClient) -> 
     assert response.status_code == 200
     assert {edge["type"] for edge in body["edges"]} == {"READS"}
     assert {node["id"] for node in body["nodes"]} == {BILL["id"], TABLE["id"]}
+
+
+def test_internal_expand_direction_filter_is_parameterized(client: TestClient) -> None:
+    service = GraphService(client.app.state.neo4j_service)
+
+    result = service.expand(BILL["id"], limit=20, direction="incoming")
+
+    assert result is not None
+    assert result.edges
+    assert all(edge.target == BILL["id"] for edge in result.edges)
+    cypher, params = client.app.state.graph_queries[-1]
+    assert "$direction IS NULL" in cypher
+    assert params["direction"] == "incoming"
 
 
 def test_search_known_program_is_case_insensitive_and_returns_empty_for_miss(

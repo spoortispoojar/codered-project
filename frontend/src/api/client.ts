@@ -1,4 +1,6 @@
 import type {
+  AIQueryRequest,
+  AIQueryResponse,
   ConnectionRequest,
   ConnectionStatusResponse,
   GraphResponse,
@@ -101,4 +103,12 @@ export const api = {
     request<ImpactResponse>(
       `/api/v1/graph/impact/${encodeURIComponent(nodeId)}${queryString({ depth: String(depth) })}`,
     ),
+  aiQuery: (question: string, contextNodeId?: string) =>
+    request<AIQueryResponse>("/api/v1/ai/query", {
+      method: "POST",
+      body: JSON.stringify({
+        question,
+        ...(contextNodeId ? { context_node_id: contextNodeId } : {}),
+      } satisfies AIQueryRequest),
+    }),
 };

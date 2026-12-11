@@ -60,7 +60,7 @@ class _NonEmptyMergedDotEnvSource(PydanticBaseSettingsSource):
 
 
 class Settings(BaseSettings):
-    """Runtime settings for the Module 1 backend service."""
+    """Runtime settings for the backend service."""
 
     model_config = SettingsConfigDict(
         env_file=DEFAULT_ENV_FILES,
@@ -81,6 +81,11 @@ class Settings(BaseSettings):
 
     query_timeout_seconds: float = Field(default=5.0, ge=0.5, le=60.0, alias="QUERY_TIMEOUT_SECONDS")
     max_query_limit: int = Field(default=100, ge=1, le=500, alias="MAX_QUERY_LIMIT")
+    gemini_api_key: SecretStr = Field(default=SecretStr(""), alias="GEMINI_API_KEY")
+    gemini_model: str = Field(default="gemini-2.5-flash", min_length=1, alias="GEMINI_MODEL")
+    gemini_timeout_seconds: float = Field(
+        default=12.0, ge=1.0, le=60.0, alias="GEMINI_TIMEOUT_SECONDS"
+    )
     cors_origins: str = Field(
         default="http://localhost:5173,http://127.0.0.1:5173",
         alias="CORS_ORIGINS",
@@ -94,6 +99,15 @@ class Settings(BaseSettings):
             return None
         cleaned = str(value).strip()
         return cleaned or None
+
+    @field_validator("gemini_model")
+    @classmethod
+    def normalize_gemini_model(cls, value: str) -> str:
+        """Trim a configured Gemini model name and reject blank values."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("GEMINI_MODEL cannot be blank.")
+        return cleaned
 
     @classmethod
     def settings_customise_sources(

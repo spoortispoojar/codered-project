@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api/client";
 import {
+  type AIQueryResponse,
   NODE_LABELS,
   RELATIONSHIP_TYPES,
   type ConnectionRequest,
@@ -10,6 +11,7 @@ import {
   type HealthResponse,
   type SchemaSummary,
 } from "./api/types";
+import { AIExplorer } from "./components/AIExplorer";
 import { ConnectionDialog } from "./components/ConnectionDialog";
 import { GraphCanvas, type LayoutName, type ThemeName } from "./components/GraphCanvas";
 import { ImpactAnalysis } from "./components/ImpactAnalysis";
@@ -18,6 +20,8 @@ interface GraphView {
   title: string;
   graph: GraphResponse;
 }
+
+type AssistantTab = "inspect" | "chat";
 
 const EMPTY_GRAPH: GraphResponse = {
   nodes: [],
@@ -77,6 +81,8 @@ function App() {
   const [healthChecked, setHealthChecked] = useState(false);
   const [schema, setSchema] = useState<SchemaSummary | null>(null);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
+  const [assistantTab, setAssistantTab] = useState<AssistantTab>("inspect");
+  const [assistantCollapsed, setAssistantCollapsed] = useState(false);
   const [impactTarget, setImpactTarget] = useState<GraphNode | null>(null);
   const [showImpactAnalysis, setShowImpactAnalysis] = useState(false);
   const [nodeFilters, setNodeFilters] = useState<string[]>([]);
@@ -94,6 +100,7 @@ function App() {
   } | null>(null);
   const [busyNodeAction, setBusyNodeAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [aiFitKey, setAiFitKey] = useState(0);
 
   const refresh = useCallback(async () => {
     setLoadingGraph(true);
@@ -154,6 +161,17 @@ function App() {
   }, [theme]);
 
   useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const compactLayout = window.matchMedia("(max-width: 820px)");
+    const collapseOnSmallScreens = () => {
+      if (compactLayout.matches) setAssistantCollapsed(true);
+    };
+    collapseOnSmallScreens();
+    compactLayout.addEventListener("change", collapseOnSmallScreens);
+    return () => compactLayout.removeEventListener("change", collapseOnSmallScreens);
+  }, []);
+
+  useEffect(() => {
     const term = searchText.trim();
     if (term.length < 2) {
       setSearchResults([]);
@@ -197,6 +215,7 @@ function App() {
   const currentSelectedNode = selectedNode;
 
   const navigateDrilldown = useCallback(async (node: GraphNode) => {
+    setAssistantTab("inspect");
     setBusyNodeAction(true);
     setActionError(null);
     try {
@@ -259,7 +278,13 @@ function App() {
 
   function pickSearchResult(node: GraphNode) {
     setSelectedNode(node);
+    setAssistantTab("inspect");
     setActionError(null);
+  }
+
+  function selectGraphNode(node: GraphNode | null) {
+    setSelectedNode(node);
+    if (node) setAssistantTab("inspect");
   }
 
   function openImpactAnalysis(node: GraphNode) {
@@ -270,6 +295,54 @@ function App() {
   function returnToExplorer() {
     setShowImpactAnalysis(false);
     if (impactTarget) setSelectedNode(impactTarget);
+  }
+
+  function showAIResults(result: AIQueryResponse) {
+    const focalName =
+      result.interpreted_intent.target_node_name ??
+      result.interpreted_intent.search_term;
+    const focalNode = focalName
+      ? result.nodes.find(
+          (node) =>
+            node.id.toLowerCase() === focalName.toLowerCase() ||
+            node.display_label.toLowerCase() === focalName.toLowerCase(),
+        ) ??
+        result.nodes.find((node) =>
+          node.display_label.toLowerCase().includes(focalName.toLowerCase()),
+        )
+      : null;
+    const graph: GraphResponse = {
+      nodes: result.nodes,
+      edges: result.edges,
+      meta: {
+        total_nodes: result.meta.total_nodes,
+        total_edges: result.meta.total_edges,
+        truncated: result.meta.truncated,
+        has_more: result.meta.truncated,
+        limit: null,
+        elapsed_ms: result.meta.graph_elapsed_ms,
+      },
+    };
+    setHistory((previous) => [...previous.slice(0, historyIndex), view]);
+    setHistoryIndex(historyIndex + 1);
+    setView({
+      title: `AI · ${result.original_question.slice(0, 48)}`,
+      graph,
+    });
+    setSelectedNode(focalNode ?? null);
+    setNodeFilters([]);
+    setEdgeFilters([]);
+    setActionError(null);
+    setAiFitKey((current) => current + 1);
+  }
+
+  function returnFromAIResults() {
+    if (historyIndex > 0) restoreHistory(0);
+    else void refresh();
+  }
+
+  function clearAIResults() {
+    if (view.title.startsWith("AI ·")) returnFromAIResults();
   }
 
   const hasFilters = nodeFilters.length > 0 || edgeFilters.length > 0;
@@ -319,7 +392,7 @@ function App() {
         </div>
       </header>
 
-      <div className="workspace">
+      <div className={`workspace${assistantCollapsed && !(showImpactAnalysis && impactTarget) ? " workspace--assistant-collapsed" : ""}`}>
         {showImpactAnalysis && impactTarget ? (
           <ImpactAnalysis
             key={impactTarget.id}
@@ -535,9 +608,10 @@ function App() {
                   selectedId={selectedNode?.id ?? null}
                   theme={theme}
                   layout={layout}
-                  onSelect={setSelectedNode}
+                  onSelect={selectGraphNode}
                   onDrilldown={navigateDrilldown}
                   onReady={setGraphControls}
+                  fitKey={view.title.startsWith("AI ·") ? aiFitKey : undefined}
                 />
                 {!loadingGraph && visibleGraph.nodes.length === 0 && (
                   <div className="empty-state">
@@ -546,7 +620,9 @@ function App() {
                     <p>
                       {hasFilters
                         ? "Clear or adjust the selected filters to see more of the graph."
-                        : graphError
+                        : view.title.startsWith("AI ·")
+                          ? "The question returned no graph nodes. Try an example or refine the name."
+                          : graphError
                           ? "Check the backend connection, then try loading the graph again."
                           : "This overview returned no nodes. Connect a populated Neo4j database to begin."}
                     </p>
@@ -576,83 +652,169 @@ function App() {
               </div>
             </section>
 
-            <aside className="details-panel">
-              <div className="details-heading">
-                <p className="eyebrow">INSPECT</p>
-                <span className="details-index">{selectedNode ? "01" : "—"}</span>
-              </div>
-              {currentSelectedNode ? (
-                <div className="node-details">
-                  <span className={`details-type node-${typeLabel(currentSelectedNode)}`}>
-                    {typeLabel(currentSelectedNode)}
-                  </span>
-                  <h2>{currentSelectedNode.display_label}</h2>
-                  <p className="node-id">{currentSelectedNode.id}</p>
-                  <div className="detail-actions">
-                    <button
-                      className="button button-primary"
-                      type="button"
-                      disabled={busyNodeAction}
-                      onClick={() => void expandSelected()}
-                    >
-                      {busyNodeAction ? "Working…" : "Expand connections"}
-                    </button>
-                    <button
-                      className="button button-quiet"
-                      type="button"
-                      disabled={busyNodeAction}
-                      onClick={() => void navigateDrilldown(currentSelectedNode)}
-                    >
-                      Open next level
-                    </button>
-                    <button
-                      className="button button-quiet"
-                      type="button"
-                      onClick={() => openImpactAnalysis(currentSelectedNode)}
-                    >
-                      Analyze impact
-                    </button>
-                  </div>
-                  {actionError && <p className="inline-error" role="alert">{actionError}</p>}
-                  {!view.graph.nodes.some((node) => node.id === currentSelectedNode.id) && (
-                    <p className="detail-notice">
-                      This search result is outside the current view. Open next level to inspect its returned connections.
-                    </p>
-                  )}
-                  <div className="property-list">
-                    <h3>Properties <span>{Object.keys(currentSelectedNode.properties).length}</span></h3>
-                    {Object.entries(currentSelectedNode.properties).map(([key, value]) => (
-                      <div className="property-row" key={key}>
-                        <span>{key}</span>
-                        <strong title={pretty(value)}>{pretty(value)}</strong>
-                      </div>
-                    ))}
-                    {Object.keys(currentSelectedNode.properties).length === 0 && (
-                      <p className="muted-copy">No properties were returned for this node.</p>
-                    )}
-                  </div>
-                  <div className="node-metadata">
-                    <div><span>Entity label</span><strong>{currentSelectedNode.labels.join(", ") || "—"}</strong></div>
-                    <div><span>Abstraction level</span><strong>{currentSelectedNode.abstraction_level}</strong></div>
-                    <div><span>Identifier source</span><strong>{currentSelectedNode.source_id_type}</strong></div>
-                  </div>
-                </div>
-              ) : (
-                <div className="details-empty">
-                  <span className="details-empty-mark">◌</span>
-                  <h2>Select a node</h2>
-                  <p>Choose an entity in the graph to inspect its properties and connections.</p>
-                  <span className="details-tip">Tip · Double-click a node to explore its next level.</span>
-                </div>
-              )}
-              <div className="details-footer">
-                <span>DISPLAYED GRAPH</span>
-                <strong>{visibleGraph.nodes.length} nodes · {visibleEdgeCounts} relationships</strong>
-                {view.graph.meta.has_more && <small>The backend returned a bounded result set.</small>}
-              </div>
-            </aside>
           </div>
         </section>
+        <aside
+          className={`assistant-panel${assistantCollapsed ? " is-collapsed" : ""}`}
+          aria-label="Assistant panel"
+        >
+          <div className="assistant-expanded-content" hidden={assistantCollapsed}>
+            <div className="assistant-panel-heading">
+              <div>
+                <p className="eyebrow">WORKBENCH</p>
+                <h2>Assistant</h2>
+              </div>
+              <button
+                className="icon-button assistant-collapse-button"
+                type="button"
+                onClick={() => setAssistantCollapsed(true)}
+                aria-label="Collapse assistant panel"
+                title="Collapse assistant panel"
+              >
+                ›
+              </button>
+            </div>
+            <div className="assistant-tabs" role="tablist" aria-label="Assistant views">
+              <button
+                id="assistant-tab-inspect"
+                className={`assistant-tab${assistantTab === "inspect" ? " is-active" : ""}`}
+                type="button"
+                role="tab"
+                aria-selected={assistantTab === "inspect"}
+                aria-controls="assistant-panel-inspect"
+                onClick={() => setAssistantTab("inspect")}
+              >
+                Inspect
+              </button>
+              <button
+                id="assistant-tab-chat"
+                className={`assistant-tab${assistantTab === "chat" ? " is-active" : ""}`}
+                type="button"
+                role="tab"
+                aria-selected={assistantTab === "chat"}
+                aria-controls="assistant-panel-chat"
+                onClick={() => setAssistantTab("chat")}
+              >
+                AI Chat
+              </button>
+            </div>
+            <div
+              className="assistant-tab-panel"
+              id="assistant-panel-inspect"
+              role="tabpanel"
+              aria-labelledby="assistant-tab-inspect"
+              hidden={assistantTab !== "inspect"}
+            >
+              <div className="details-panel">
+                <div className="details-heading">
+                  <p className="eyebrow">SELECTED ENTITY</p>
+                  <span className="details-index">{selectedNode ? "01" : "—"}</span>
+                </div>
+                {currentSelectedNode ? (
+                  <div className="node-details">
+                    <span className={`details-type node-${typeLabel(currentSelectedNode)}`}>
+                      {typeLabel(currentSelectedNode)}
+                    </span>
+                    <h2>{currentSelectedNode.display_label}</h2>
+                    <p className="node-id">{currentSelectedNode.id}</p>
+                    <div className="detail-actions">
+                      <button
+                        className="button button-primary"
+                        type="button"
+                        disabled={busyNodeAction}
+                        onClick={() => void expandSelected()}
+                      >
+                        {busyNodeAction ? "Working…" : "Expand connections"}
+                      </button>
+                      <button
+                        className="button button-quiet"
+                        type="button"
+                        disabled={busyNodeAction}
+                        onClick={() => void navigateDrilldown(currentSelectedNode)}
+                      >
+                        Open next level
+                      </button>
+                      <button
+                        className="button button-quiet"
+                        type="button"
+                        onClick={() => openImpactAnalysis(currentSelectedNode)}
+                      >
+                        Analyze impact
+                      </button>
+                    </div>
+                    {actionError && <p className="inline-error" role="alert">{actionError}</p>}
+                    {!view.graph.nodes.some((node) => node.id === currentSelectedNode.id) && (
+                      <p className="detail-notice">
+                        This search result is outside the current view. Open next level to inspect its returned connections.
+                      </p>
+                    )}
+                    <div className="property-list">
+                      <h3>Properties <span>{Object.keys(currentSelectedNode.properties).length}</span></h3>
+                      {Object.entries(currentSelectedNode.properties).map(([key, value]) => (
+                        <div className="property-row" key={key}>
+                          <span>{key}</span>
+                          <strong title={pretty(value)}>{pretty(value)}</strong>
+                        </div>
+                      ))}
+                      {Object.keys(currentSelectedNode.properties).length === 0 && (
+                        <p className="muted-copy">No properties were returned for this node.</p>
+                      )}
+                    </div>
+                    <div className="node-metadata">
+                      <div><span>Entity label</span><strong>{currentSelectedNode.labels.join(", ") || "—"}</strong></div>
+                      <div><span>Abstraction level</span><strong>{currentSelectedNode.abstraction_level}</strong></div>
+                      <div><span>Identifier source</span><strong>{currentSelectedNode.source_id_type}</strong></div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="details-empty">
+                    <span className="details-empty-mark">◌</span>
+                    <h2>Select a node</h2>
+                    <p>Choose an entity in the graph to inspect its properties and connections.</p>
+                    <span className="details-tip">Tip · Double-click a node to explore its next level.</span>
+                  </div>
+                )}
+                <div className="details-footer">
+                  <span>DISPLAYED GRAPH</span>
+                  <strong>{visibleGraph.nodes.length} nodes · {visibleEdgeCounts} relationships</strong>
+                  {view.graph.meta.has_more && <small>The backend returned a bounded result set.</small>}
+                </div>
+              </div>
+            </div>
+            <div
+              className="assistant-tab-panel chat-tab-panel"
+              id="assistant-panel-chat"
+              role="tabpanel"
+              aria-labelledby="assistant-tab-chat"
+              hidden={assistantTab !== "chat"}
+            >
+              <AIExplorer
+                contextNode={selectedNode}
+                canReturnToOverview={view.title.startsWith("AI ·") && historyIndex > 0}
+                onGraphResults={showAIResults}
+                onClear={clearAIResults}
+                onReturnToOverview={returnFromAIResults}
+                onSelectResultNode={(node) => {
+                  setSelectedNode(node);
+                  setAssistantTab("inspect");
+                  setActionError(null);
+                }}
+              />
+            </div>
+          </div>
+          {assistantCollapsed && (
+            <button
+              className="assistant-expand-button"
+              type="button"
+              onClick={() => setAssistantCollapsed(false)}
+              aria-label="Expand assistant panel"
+              title="Expand assistant panel"
+            >
+              <span aria-hidden="true">‹</span>
+              <span className="assistant-expand-label">Assistant</span>
+            </button>
+          )}
+        </aside>
           </>
         )}
       </div>

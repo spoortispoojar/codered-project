@@ -9,8 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import Settings
+from app.routers.ai import router as ai_router
 from app.routers.connection import router as connection_router
 from app.routers.graph import router as graph_router
+from app.services.ai_service import AIService
 from app.services.neo4j_service import Neo4jService
 
 logger = logging.getLogger(__name__)
@@ -19,6 +21,7 @@ logger = logging.getLogger(__name__)
 def create_app(
     settings: Settings | None = None,
     neo4j_service: Neo4jService | None = None,
+    ai_service: AIService | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
@@ -44,6 +47,7 @@ def create_app(
 
     app.state.settings = resolved_settings
     app.state.neo4j_service = service
+    app.state.ai_service = ai_service or AIService(resolved_settings, service)
 
     app.add_middleware(
         CORSMiddleware,
@@ -63,6 +67,7 @@ def create_app(
 
     app.include_router(connection_router, prefix="/api/v1")
     app.include_router(graph_router, prefix="/api/v1/graph")
+    app.include_router(ai_router, prefix="/api/v1")
     return app
 
 

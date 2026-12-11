@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from app.models.graph_models import GraphEdge, GraphMeta, GraphResponse
 from app.services.neo4j_service import Neo4jService
@@ -164,6 +164,7 @@ class GraphService:
         limit: int,
         labels: Optional[list[str]] = None,
         relationship_types: Optional[list[str]] = None,
+        direction: Optional[Literal["incoming", "outgoing"]] = None,
     ) -> Optional[GraphResponse]:
         """Return a selected node and its bounded one-hop incoming/outgoing neighbours."""
         query = (
@@ -171,6 +172,9 @@ class GraphService:
             "OPTIONAL MATCH (n)-[r]-(m) "
             "WHERE r IS NULL OR ("
             "($relationship_types IS NULL OR type(r) IN $relationship_types) "
+            "AND ($direction IS NULL OR "
+            "($direction = 'outgoing' AND startNode(r) = n) OR "
+            "($direction = 'incoming' AND endNode(r) = n)) "
             "AND ($labels IS NULL OR any(lbl IN labels(m) WHERE lbl IN $labels))"
             ") "
             "RETURN n, r, m "
@@ -183,6 +187,7 @@ class GraphService:
                 "node_id": node_id,
                 "labels": labels,
                 "relationship_types": relationship_types,
+                "direction": direction,
                 "fetch_limit": self._fetch_limit(limit),
             },
         )
