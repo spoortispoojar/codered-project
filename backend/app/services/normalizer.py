@@ -56,6 +56,16 @@ LEVEL_3_LABELS: frozenset[str] = frozenset(
     }
 )
 
+ABSTRACTION_LEVELS: dict[str, str] = {
+    "Application": "application",
+    "Program": "program",
+    "Function": "function",
+    "Variable": "variable",
+    "DatabaseTable": "database",
+    "Field": "field",
+    "BusinessRule": "business_rule",
+}
+
 
 def sanitize_neo4j_value(value: Any) -> Any:
     """Recursively convert Neo4j temporal, spatial, and collection types into JSON-safe values."""
@@ -204,6 +214,10 @@ def normalize_node(node: Any) -> GraphNode:
         display_label=display_label,
         properties=properties,
         abstraction_level=infer_abstraction_level(labels),
+        level=next(
+            (ABSTRACTION_LEVELS[label] for label in labels if label in ABSTRACTION_LEVELS),
+            None,
+        ),
     )
 
 

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import Settings
 from app.routers.connection import router as connection_router
+from app.routers.graph import router as graph_router
 from app.services.neo4j_service import Neo4jService
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ def create_app(
     app = FastAPI(
         title="Intelligent Knowledge Graph Visualization API",
         version="0.1.0",
-        description="Module 1: Neo4j connection management, schema introspection, and graph normalization.",
+        description="Neo4j connection management, schema introspection, and bounded graph navigation.",
         lifespan=lifespan,
     )
 
@@ -61,6 +62,7 @@ def create_app(
         )
 
     app.include_router(connection_router, prefix="/api/v1")
+    app.include_router(graph_router, prefix="/api/v1/graph")
     return app
 
 

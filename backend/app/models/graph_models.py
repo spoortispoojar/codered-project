@@ -100,6 +100,17 @@ class GraphNode(BaseModel):
     display_label: str
     properties: dict[str, Any] = Field(default_factory=dict)
     abstraction_level: int = Field(default=2, ge=1, le=3)
+    level: Optional[
+        Literal[
+            "application",
+            "program",
+            "function",
+            "variable",
+            "database",
+            "field",
+            "business_rule",
+        ]
+    ] = None
 
 
 class GraphEdge(BaseModel):
@@ -112,6 +123,7 @@ class GraphEdge(BaseModel):
     type: str
     category: Literal["hierarchy", "dependency"]
     properties: dict[str, Any] = Field(default_factory=dict)
+    direction: Optional[Literal["incoming", "outgoing"]] = None
 
 
 class GraphMeta(BaseModel):
@@ -120,6 +132,8 @@ class GraphMeta(BaseModel):
     total_nodes: int
     total_edges: int
     truncated: bool = False
+    has_more: bool = False
+    limit: Optional[int] = None
     elapsed_ms: float = 0.0
 
 
