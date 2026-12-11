@@ -143,3 +143,45 @@ class GraphResponse(BaseModel):
     nodes: list[GraphNode] = Field(default_factory=list)
     edges: list[GraphEdge] = Field(default_factory=list)
     meta: GraphMeta
+
+
+class ImpactNode(GraphNode):
+    """Normalized affected node annotated with shortest distance and impact side."""
+
+    hop_distance: int = Field(ge=1, le=4)
+    impact_direction: Literal["upstream", "downstream"]
+
+
+class ImpactGroup(BaseModel):
+    """Affected nodes and original directed relationships for one impact direction."""
+
+    nodes: list[ImpactNode] = Field(default_factory=list)
+    edges: list[GraphEdge] = Field(default_factory=list)
+
+
+class ImpactSummary(BaseModel):
+    """Unique affected-node counts for an impact response."""
+
+    upstream_count: int
+    downstream_count: int
+    total_affected_nodes: int
+    max_depth: int = Field(ge=1, le=4)
+
+
+class ImpactMeta(BaseModel):
+    """Traversal parameters and truncation metadata."""
+
+    requested_depth: int = Field(ge=1, le=4)
+    truncated: bool = False
+    result_limit: int
+    elapsed_ms: float = 0.0
+
+
+class ImpactResponse(BaseModel):
+    """Upstream/downstream impact analysis around one selected target."""
+
+    target: GraphNode
+    upstream: ImpactGroup
+    downstream: ImpactGroup
+    summary: ImpactSummary
+    meta: ImpactMeta

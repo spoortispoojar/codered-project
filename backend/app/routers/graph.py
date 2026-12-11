@@ -7,8 +7,9 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 
-from app.models.graph_models import GraphResponse
+from app.models.graph_models import GraphResponse, ImpactResponse
 from app.services.graph_service import NODE_LABELS, RELATIONSHIP_TYPES, GraphService
+from app.services.impact_service import ImpactService
 from app.services.neo4j_service import (
     Neo4jAuthError,
     Neo4jDatabaseNotFoundError,
@@ -173,3 +174,25 @@ def search_graph(
     return _execute_graph_operation(
         lambda: _get_graph_service(request).search(cleaned_query, resolved_limit, parsed_labels)
     )
+
+
+@router.get("/impact/{node_id}", response_model=ImpactResponse)
+def analyze_impact(
+    node_id: str,
+    request: Request,
+    depth: int = Query(
+        default=2,
+        ge=1,
+        le=4,
+        description="Maximum dependency path length (1-4 hops)",
+    ),
+) -> ImpactResponse:
+    """Return bounded upstream dependents and downstream dependencies for a node."""
+    service = ImpactService(
+        request.app.state.neo4j_service,
+        max_paths=request.app.state.settings.max_query_limit,
+    )
+    result = _execute_graph_operation(lambda: service.analyze(node_id, depth))
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Graph node not found.")
+    return result
