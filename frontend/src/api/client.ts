@@ -3,6 +3,8 @@ import type {
   ConnectionStatusResponse,
   GraphResponse,
   HealthResponse,
+  ImpactDepth,
+  ImpactResponse,
   SchemaSummary,
 } from "./types";
 
@@ -95,4 +97,8 @@ export const api = {
     ),
   search: (term: string) =>
     request<GraphResponse>(`/api/v1/graph/search${queryString({ q: term, limit: "50" })}`),
+  impact: (nodeId: string, depth: ImpactDepth) =>
+    request<ImpactResponse>(
+      `/api/v1/graph/impact/${encodeURIComponent(nodeId)}${queryString({ depth: String(depth) })}`,
+    ),
 };

@@ -3,6 +3,7 @@ import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
 import dagre from "cytoscape-dagre";
 import fcose from "cytoscape-fcose";
 import type { GraphEdge, GraphNode } from "../api/types";
+import type { ImpactGraphPresentation } from "../impact/impactModel";
 
 cytoscape.use(dagre);
 cytoscape.use(fcose);
@@ -19,6 +20,7 @@ interface GraphCanvasProps {
   onSelect: (node: GraphNode | null) => void;
   onDrilldown: (node: GraphNode) => void;
   onReady?: (controls: { fit: () => void; relayout: () => void }) => void;
+  impactPresentation?: ImpactGraphPresentation;
 }
 
 const NODE_COLORS: Record<string, string> = {
@@ -76,12 +78,74 @@ function graphStyle(theme: ThemeName): cytoscape.StylesheetJson {
       },
     },
     {
+      selector: 'node[impactRole = "target"]',
+      style: {
+        width: 58,
+        height: 58,
+        "border-width": 5,
+        "border-color": "#C49A6C",
+        "underlay-opacity": 0,
+        "z-index": 12,
+      },
+    },
+    {
+      selector: 'node[impactRole = "upstream"]',
+      style: {
+        "border-width": 4,
+        "border-color": "#78899C",
+        "border-style": "dashed",
+      },
+    },
+    {
+      selector: 'node[impactRole = "downstream"]',
+      style: {
+        "border-width": 4,
+        "border-color": "#B77D88",
+      },
+    },
+    {
+      selector: 'node[impactRole = "both"]',
+      style: {
+        "border-width": 4,
+        "border-color": "#C49A6C",
+        "border-style": "dashed",
+      },
+    },
+    {
       selector: "node.dimmed",
       style: { opacity: 0.2 },
     },
     {
       selector: "node.neighbor",
-      style: { "border-width": 3, "border-color": highlight },
+      style: { "border-width": 3, "border-color": highlight, "underlay-color": highlight, "underlay-opacity": 0.18 },
+    },
+    {
+      selector: 'node.neighbor[impactRole = "upstream"]',
+      style: {
+        "border-color": "#78899C",
+        "border-style": "dashed",
+        "underlay-opacity": 0,
+      },
+    },
+    {
+      selector: 'node.neighbor[impactRole = "target"]',
+      style: {
+        "border-width": 5,
+        "border-color": "#C49A6C",
+        "underlay-opacity": 0,
+      },
+    },
+    {
+      selector: 'node.neighbor[impactRole = "downstream"]',
+      style: { "border-color": "#B77D88", "underlay-opacity": 0 },
+    },
+    {
+      selector: 'node.neighbor[impactRole = "both"]',
+      style: {
+        "border-color": "#C49A6C",
+        "border-style": "dashed",
+        "underlay-opacity": 0,
+      },
     },
     {
       selector: "edge",
@@ -106,6 +170,33 @@ function graphStyle(theme: ThemeName): cytoscape.StylesheetJson {
       style: { opacity: 0.12 },
     },
     {
+      selector: 'edge[impactDirection = "upstream"]',
+      style: {
+        "line-color": "#78899C",
+        "target-arrow-color": "#78899C",
+        "line-style": "dashed",
+        width: 2,
+      },
+    },
+    {
+      selector: 'edge[impactDirection = "downstream"]',
+      style: {
+        "line-color": "#B77D88",
+        "target-arrow-color": "#B77D88",
+        "line-style": "solid",
+        width: 2,
+      },
+    },
+    {
+      selector: 'edge[impactDirection = "both"]',
+      style: {
+        "line-color": "#C49A6C",
+        "target-arrow-color": "#C49A6C",
+        "line-style": "dashed",
+        width: 2.5,
+      },
+    },
+    {
       selector: "edge.highlighted",
       style: {
         width: 2.6,
@@ -113,6 +204,30 @@ function graphStyle(theme: ThemeName): cytoscape.StylesheetJson {
         "target-arrow-color": highlight,
         color: text,
         "z-index": 5,
+      },
+    },
+    {
+      selector: 'edge.highlighted[impactDirection = "upstream"]',
+      style: {
+        "line-color": "#78899C",
+        "target-arrow-color": "#78899C",
+        "line-style": "dashed",
+      },
+    },
+    {
+      selector: 'edge.highlighted[impactDirection = "downstream"]',
+      style: {
+        "line-color": "#B77D88",
+        "target-arrow-color": "#B77D88",
+        "line-style": "solid",
+      },
+    },
+    {
+      selector: 'edge.highlighted[impactDirection = "both"]',
+      style: {
+        "line-color": "#C49A6C",
+        "target-arrow-color": "#C49A6C",
+        "line-style": "dashed",
       },
     },
   ];
@@ -153,6 +268,7 @@ export function GraphCanvas({
   onSelect,
   onDrilldown,
   onReady,
+  impactPresentation,
 }: GraphCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -227,10 +343,12 @@ export function GraphCanvas({
 
       nodes.forEach((node) => {
         const existing = cy.getElementById(node.id);
+        const impactNode = impactPresentation?.nodes[node.id];
         const data = {
           id: node.id,
-          label: node.display_label,
+          label: impactNode?.label ?? node.display_label,
           color: nodeColor(node),
+          ...(impactNode ? { impactRole: impactNode.role } : {}),
         };
         if (existing.length) existing.data(data);
         else cy.add({ group: "nodes", data });
@@ -239,6 +357,7 @@ export function GraphCanvas({
       edges.forEach((edge) => {
         if (!cy.getElementById(edge.id).empty()) return;
         if (!cy.getElementById(edge.source).length || !cy.getElementById(edge.target).length) return;
+        const impactDirection = impactPresentation?.edgeDirections[edge.id];
         const element: ElementDefinition = {
           group: "edges",
           data: {
@@ -246,6 +365,7 @@ export function GraphCanvas({
             source: edge.source,
             target: edge.target,
             label: edge.type,
+            ...(impactDirection ? { impactDirection } : {}),
           },
         };
         cy.add(element);
@@ -253,7 +373,7 @@ export function GraphCanvas({
     });
     if (nodes.length) cy.layout(layoutOptions(layout)).run();
     else cy.elements().remove();
-  }, [nodes, edges, layout]);
+  }, [nodes, edges, layout, impactPresentation]);
 
   useEffect(() => {
     const cy = cyRef.current;

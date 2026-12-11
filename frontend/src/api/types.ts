@@ -43,6 +43,41 @@ export interface GraphResponse {
   meta: GraphMeta;
 }
 
+export type ImpactDirection = "upstream" | "downstream";
+export type ImpactDepth = 1 | 2 | 3 | 4;
+
+export interface ImpactNode extends GraphNode {
+  hop_distance: number;
+  impact_direction: ImpactDirection;
+}
+
+export interface ImpactGroup {
+  nodes: ImpactNode[];
+  edges: GraphEdge[];
+}
+
+export interface ImpactSummary {
+  upstream_count: number;
+  downstream_count: number;
+  total_affected_nodes: number;
+  max_depth: number;
+}
+
+export interface ImpactMeta {
+  requested_depth: number;
+  truncated: boolean;
+  result_limit: number;
+  elapsed_ms: number;
+}
+
+export interface ImpactResponse {
+  target: GraphNode;
+  upstream: ImpactGroup;
+  downstream: ImpactGroup;
+  summary: ImpactSummary;
+  meta: ImpactMeta;
+}
+
 export interface HealthResponse {
   status: "ok";
   neo4j_connected: boolean;

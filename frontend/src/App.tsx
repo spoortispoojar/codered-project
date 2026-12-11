@@ -12,6 +12,7 @@ import {
 } from "./api/types";
 import { ConnectionDialog } from "./components/ConnectionDialog";
 import { GraphCanvas, type LayoutName, type ThemeName } from "./components/GraphCanvas";
+import { ImpactAnalysis } from "./components/ImpactAnalysis";
 
 interface GraphView {
   title: string;
@@ -76,6 +77,8 @@ function App() {
   const [healthChecked, setHealthChecked] = useState(false);
   const [schema, setSchema] = useState<SchemaSummary | null>(null);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
+  const [impactTarget, setImpactTarget] = useState<GraphNode | null>(null);
+  const [showImpactAnalysis, setShowImpactAnalysis] = useState(false);
   const [nodeFilters, setNodeFilters] = useState<string[]>([]);
   const [edgeFilters, setEdgeFilters] = useState<string[]>([]);
   const [searchText, setSearchText] = useState("");
@@ -259,6 +262,16 @@ function App() {
     setActionError(null);
   }
 
+  function openImpactAnalysis(node: GraphNode) {
+    setImpactTarget(node);
+    setShowImpactAnalysis(true);
+  }
+
+  function returnToExplorer() {
+    setShowImpactAnalysis(false);
+    if (impactTarget) setSelectedNode(impactTarget);
+  }
+
   const hasFilters = nodeFilters.length > 0 || edgeFilters.length > 0;
   const visibleEdgeCounts = useMemo(
     () => new Set(visibleGraph.edges.map((edge: GraphEdge) => edge.id)).size,
@@ -307,6 +320,15 @@ function App() {
       </header>
 
       <div className="workspace">
+        {showImpactAnalysis && impactTarget ? (
+          <ImpactAnalysis
+            key={impactTarget.id}
+            target={impactTarget}
+            theme={theme}
+            onReturn={returnToExplorer}
+          />
+        ) : (
+          <>
         <aside className="sidebar">
           <section className="sidebar-section search-section">
             <div className="section-heading">
@@ -583,6 +605,13 @@ function App() {
                     >
                       Open next level
                     </button>
+                    <button
+                      className="button button-quiet"
+                      type="button"
+                      onClick={() => openImpactAnalysis(currentSelectedNode)}
+                    >
+                      Analyze impact
+                    </button>
                   </div>
                   {actionError && <p className="inline-error" role="alert">{actionError}</p>}
                   {!view.graph.nodes.some((node) => node.id === currentSelectedNode.id) && (
@@ -624,6 +653,8 @@ function App() {
             </aside>
           </div>
         </section>
+          </>
+        )}
       </div>
       {dialogOpen && (
         <ConnectionDialog
